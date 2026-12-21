@@ -1,0 +1,6 @@
+target_pct,min_tested_m,observed_pct,modeled_ms,ratio_to_cpu,status
+80,265752,87,748.906,4.09,over deadline
+85,265752,87,748.906,4.09,over deadline
+90,2391765,98,6739.996,36.77,over deadline
+95,2391765,98,6739.996,36.77,over deadline
+99,,,,,target not reached
