@@ -4,7 +4,7 @@
 
 **Which sample budgets meet the agreement target before the CPU deadline?** Each of 300 prefixes is tested at four budgets under both score rules. We hold the pretrained checkpoint fixed across the entire study.
 
-At the 979.699 ms CPU deadline, readout preserved 92 of 100 projected news predictions, 84 book predictions and 64 random predictions. In news, native and projected choices already differed on every input before adding readout. Thus 92% measures fidelity to the modified model, not native accuracy. Neither projected setting within the deadline met the 95% target in any group.
+At the largest budget within the 979.699 ms CPU deadline, readout preserved 92 of 100 projected news predictions, 84 book predictions and 64 random predictions. In news, native and projected choices already differed on every input before adding readout. The 92% figure measures fidelity to the modified model. Neither projected setting within the deadline met the 95% target in any group.
 
 All groups use the same checkpoint and the same four sampling schedules. A uses native FP32 attention, B uses the projected score rule, C adds readout to B, and D adds the same readout protocol to A. Each target is a single next token.
 
@@ -46,7 +46,7 @@ At each sample count, compare A with D and B with C on the same prompts. Positiv
 
 At m = 173,886, the A–D minus B–C gap was +6 points for books, −10 for news, and +11 for random inputs. Only the news comparison at this setting excluded zero among 12 marginal agreement intervals. Treat it as exploratory. At the largest budget, both real-text groups had 95 native and 98 projected matches with a paired difference interval of [−8, 2] points. This does not establish a consistent advantage for either score rule, or equivalence.
 
-On books, native TV exceeded projected TV at every budget, including two settings with higher native agreement. Top-1 agreement and distributional error answer different questions. At m = 173,886, D had mean NLLs of 5.084 for books and 3.859 for news, compared with 9.570 and 10.288 for C. The noiseless native choices and losses matched the archive on all inputs.
+On books, native TV exceeded projected TV at every budget, including two settings with higher native agreement. Top-1 agreement and distributional error answer different questions. At m = 173,886, D had mean NLLs of 5.084 for books and 3.859 for news, compared with 9.570 and 10.288 for C. The noiseless native choices and losses matched the paired log on all inputs.
 
 The deadline is calibrated on B. The comparison for D holds sample counts fixed and makes no assumption about the cost of preparing native attention states. Each D trajectory uses the same seed rule as C. State-dependent draws can differ. We resample paired input IDs 10,000 times within each group (seed 784319). Intervals are marginal and do not measure repeated noise draws on fixed inputs.
 
@@ -64,7 +64,7 @@ Low and high refer to equal halves of the gap between the two largest B logits w
 
 ## Sampling-only break-even
 
-Download [feasibility.html](feasibility.html) and open the file in a browser to change the sample duration, number of parallel engines and reserved time. This offline view uses the four archived B–C agreement rates for each group. The timing model uses integer batches and one barrier per stage and block.
+Download [feasibility.html](feasibility.html) and open the file in a browser to change the sample duration, number of parallel engines and reserved time. This offline view uses the four observed B–C agreement rates for each group. The timing model uses integer batches and one barrier per stage and block.
 
 | m | CPU multiple | Engines at 1 μs | 10% time reserved | 50% time reserved | Max ns per sample at 1,000 engines |
 |---:|---:|---:|---:|---:|---:|
@@ -107,17 +107,17 @@ The audit tests every budget on each selected group before choosing the smallest
 
 ## Protocol
 
-- Frozen GPT-2 Small. A uses native attention, B uses projected scores, C and D add two-stage readout to B and A respectively. B divides each head's query–key dot product by the product of the two projected Frobenius norms over the visible prefix. No extra temperature factor. As in [Phase 13](https://github.com/sane-wu-berkeley/quantum-transformer-qre/blob/285715c4e9ce54ca618e85104def25529e02c875/Phase13/replay.py), the score calculation and normalization use FP64, with FP32 value mixing. See also [Kerger's rollout protocol](https://github.com/PhillipKerger/quantum-transformer-qre/tree/ee49364/rollout_5090).
+- Frozen GPT-2 Small. A uses native attention, B uses projected scores, C and D add two-stage readout to B and A respectively. B divides each head's query–key dot product by the product of the two projected Frobenius norms over the visible prefix. No extra temperature factor. Following [Phase 13](https://github.com/sane-wu-berkeley/quantum-transformer-qre/blob/285715c4e9ce54ca618e85104def25529e02c875/Phase13/replay.py), the score calculation and normalization use FP64, with FP32 value mixing. See also [Kerger's rollout protocol](https://github.com/PhillipKerger/quantum-transformer-qre/tree/ee49364/rollout_5090).
 - PG-19 uses all 100 test books. For each, fix the space before an alphabetic word nearest the book midpoint and take the preceding 256 tokens. Each book supplies one target. These are fresh positions, different from Kerger's Qwen targets. The random control takes a 256-token suffix and next ID from each of 100 seeded uniform sequences. Its target is arbitrary. Do not interpret random NLL as language quality.
 - CNN/DailyMail 3.0.0 test uses 100 independent articles. Exclude the 253 known document IDs from the cross-family anchors, Phases 11C, 11D, 12 validation and 15B manifests, plus identical article hashes. Shuffle with seed 20261227. Select one eligible word boundary after at least 256 tokens per article of at least 900 characters. The fixed sample is identified by doc, position and prefix digest in [projected_trials.csv](trials/projected_trials.csv). Use these same 100 news targets for future comparisons.
 - Simulate readout at each block output before the next block or final LayerNorm. Recover signed directions with the baseline two multinomial stages, restoring the exact pre-readout row norm for free. Read all positions in blocks 1–11 and only the last in block 12. Each prompt gets one seeded noisy path per score rule and budget. Each path recomputes subsequent hidden states. The simulation itself runs on a CPU.
 - The reference is B, batch one, one thread, AMD EPYC 9V74, nine repeats of the first book prefix after three warmups. Timing includes greedy selection and excludes downloading, loading and tokenization. This is a research implementation with FP64 score calculations and validation checks. No optimized native inference benchmark is implied.
-- Three fixed budgets use ceil(36 ln(768)/δ²) for δ = 0.1, 0.03 and 0.01. A fourth maximizes m within the CPU median. Sampling alone takes 2 × [11 × ceil(256m/P) + ceil(m/P)] waves, with P = 1,000 parallel engines and 1 μs per complete sample. Free access, no communication delay or other costs. Parallel-engine thresholds are discrete schedule estimates. The 10% and 50% reserves are sensitivity checks from the original baseline.
+- Three fixed budgets use ceil(36 ln(768)/δ²) for δ = 0.1, 0.03 and 0.01. A fourth maximizes m within the CPU median. Sampling alone takes 2 × [11 × ceil(256m/P) + ceil(m/P)] waves, with P = 1,000 parallel engines and 1 μs per complete sample. Free access, no communication delay or other costs. Parallel-engine thresholds are discrete schedule estimates. Reserving 10% or 50% of the deadline tests sensitivity to other costs.
 - TV is half the sum of absolute differences of normalized probabilities. NLL uses the actual next ID in nats. A–B measures the scaling intervention. B–C isolates simulated readout relative to B. A–C measures joint fidelity to A. Top-1 agreement is not ground-truth accuracy. The intervals resample documents within each group 10,000 times, with paired indices across budgets. They condition on the observed runs and do not address repeated noise draws or multiple comparisons.
 
 ## Reproduce
 
-Run the commands below from the **repository root** with Python 3.12. Use the complete repository because the timing and reconstruction routines are shared with [the synthetic study](../synthetic/).
+Run the commands below from the **repository root** with Python 3.12. The [sampling module](sampling.py) implements signed reconstruction, sample budgets, parallel rounds and the deadline search. Both audits use only this directory and NumPy.
 
 ### Offline audit
 
@@ -127,11 +127,11 @@ python -m gpt2.readout audit
 python -m gpt2.native_readout audit
 ```
 
-The two commands regenerate all four CSVs in [results/](results/) from the archived trials and the nine CPU timings in [readout.py](readout.py). They require no model weights, raw articles or quantum hardware. The second command pairs 1,200 rows on group, document and budget. It checks the prefix digest, position, target, native prediction and native loss before recomputing the paired intervals.
+The two commands regenerate all four CSVs in [results/](results/) from the paired trial files and the nine CPU timings in [readout.py](readout.py). They require no model weights, raw articles or quantum hardware. The second command pairs 1,200 rows on group, document and budget. It checks the prefix digest, position, target, native prediction and native loss before recomputing the paired intervals.
 
-| Archived file | Contents |
+| Study file | Contents |
 |---|---|
-| [projected_trials.csv](trials/projected_trials.csv) | A, B and C. This was called `common.csv` at [52c96e1](https://github.com/nzt1005/quantum-transformer-resource-estimation_v2/tree/52c96e1). |
+| [projected_trials.csv](trials/projected_trials.csv) | A, B and C on the same prefixes at each budget. |
 | [native_trials.csv](trials/native_trials.csv) | A and D on the same 300 inputs and four budgets. |
 | [projected_summary.csv](results/projected_summary.csv) | Agreement, uncertainty, TV, NLL, timings and hardware thresholds for each input group and budget. |
 | [native_summary.csv](results/native_summary.csv) | A–D and B–C agreement, paired differences and bootstrap intervals. |
@@ -140,7 +140,7 @@ The two commands regenerate all four CSVs in [results/](results/) from the archi
 
 ### Replay with model weights
 
-The original run used Linux and CPU inference. The following steps also download the checkpoint and source corpora. The version pins reproduce the recorded setup.
+The experiment used Linux and CPU inference. The following steps also download the checkpoint and source corpora. The version pins reproduce the recorded setup.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -151,6 +151,6 @@ python -m gpt2.readout replay
 python -m gpt2.native_readout run --workers 8
 ```
 
-Preparation checks the combined asset digest. The two replay commands write `replay.csv` and `native_replay.csv` in the ignored `gpt2/work/` directory. They refuse to overwrite an existing trial file. For a different CPU deadline, use `python -m gpt2.readout fresh` after preparation and keep the new measurements separate. Floating-point differences can affect discrete predictions and draws. The archived and fresh runs never share output paths.
+Preparation checks the combined asset digest. The two replay commands write `replay.csv` and `native_replay.csv` in the ignored `gpt2/work/` directory. They refuse to overwrite an existing trial file. For a different CPU deadline, use `python -m gpt2.readout fresh` after preparation and keep the new measurements separate. Floating-point differences can affect discrete predictions and draws. The checked-in trial logs and fresh runs use separate output paths.
 
 The full design contains 300 prefixes × 4 budgets × 2 noisy paths = 2,400 trajectories. A and B supply deterministic references. In the paired results, `ad_only` and `bc_only` count inputs where exactly one path preserves its own reference. The paths also differ in arithmetic precision, so this comparison cannot establish an attention-entropy mechanism.

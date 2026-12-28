@@ -1,0 +1,67 @@
+% Include once with \input{paper/gpt2_results} in a manuscript using booktabs.
+% Sources: gpt2/results/projected_summary.csv, native_summary.csv,
+%          joint_feasibility.csv. Each entry is an observed count out of 100.
+\begin{table}[tbp]
+\centering
+\caption{First-token agreement under layerwise readout in GPT-2 Small.
+Each cell in the final three columns reports matches out of 100 for
+projected attention ($B$ versus $C$) and native attention ($A$ versus $D$),
+in that order. Each condition uses the same 256-token prefixes.}
+\label{tab:gpt2-readout-agreement}
+\begingroup
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}rrccc@{}}
+\toprule
+& & \multicolumn{3}{c}{Projected / native matches} \\
+\cmidrule(l){3-5}
+Samples $m$ & Time (ms) & PG-19 & CNN/DailyMail & Random \\
+\midrule
+23,918     &    134.776 & 48 / 55 & 54 / 60 & 33 / 25 \\
+173,886    &    979.678 & 84 / 90 & 92 / 82 & 64 / 75 \\
+265,752    &  1,497.258 & 89 / 85 & 92 / 90 & 73 / 82 \\
+2,391,765  & 13,475.208 & 98 / 95 & 98 / 95 & 94 / 90 \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\begin{minipage}{\linewidth}
+\footnotesize
+Each stage uses $m$ samples per hidden row. Time covers sampling alone
+with 1,000 engines and one microsecond per complete sample.
+The 979.699 ms deadline is the median of nine CPU runs of $B$ on one
+book prefix. The comparison with $D$ fixes the sample count.
+We did not time native attention separately.
+\end{minipage}
+\endgroup
+\end{table}
+
+\begin{table}[tbp]
+\centering
+\caption{Inverse feasibility for the projected decoder. A single budget
+must meet the target separately on books and news. We select the smallest
+tested budget that reaches the observed target in both groups.}
+\label{tab:gpt2-readout-feasibility}
+\begingroup
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}crccr@{}}
+\toprule
+Target & Samples $m$ & Books / news & Time / CPU & On time \\
+\midrule
+80\% &   173,886 & 84\% / 92\% & 0.99998 & Yes \\
+85\% &   265,752 & 89\% / 92\% & 1.53 & No \\
+90\% & 2,391,765 & 98\% / 98\% & 13.75 & No \\
+95\% & 2,391,765 & 98\% / 98\% & 13.75 & No \\
+99\% & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\begin{minipage}{\linewidth}
+\footnotesize
+No tested budget reached 99\%. Intermediate budgets remain untested.
+At the largest budget, $C$ agreed with the original model $A$ on only
+5 book prefixes and 0 news prefixes. The target measures preservation
+of $B$'s decision. It does not measure accuracy against the true next token.
+\end{minipage}
+\endgroup
+\end{table}

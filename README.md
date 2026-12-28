@@ -1,39 +1,43 @@
-# First-token readout in quantum transformers
+# First-token readout in GPT-2 Small
 
-**Zitian Ni** · Resource estimation · GPT-2 Small
+**Zitian Ni** · Quantum transformer resource estimation
 
-How many samples can a decoder afford within its CPU deadline, and how many does it need to reproduce a chosen fraction of its first-token decisions? This repository compares those requirements for a decoder that reconstructs hidden vectors after every block.
+[Methods and data](gpt2/README.md) · [Results](gpt2/results/) · [Paired trials](gpt2/trials/) · [Paper tables](paper/gpt2_results.tex) · [Hardware calculator](gpt2/feasibility.html)
 
-[Study and methods](gpt2/README.md) · [Feasibility table](gpt2/results/joint_feasibility.csv) · [Raw trials](gpt2/trials/) · [Offline calculator](gpt2/feasibility.html) · [Historical study](synthetic/README.md)
+**Can layerwise readout preserve 95% of first-token decisions on both books and news within the CPU time budget?** None of the four tested settings met both conditions. At the largest budget that fit, readout reproduced 84 of 100 decisions on books and 92 of 100 on news. The only tested setting that reached 95% in each group preserved 98 decisions in each and took **13.75 times the CPU median** in the sampling model.
 
-## Current results
+![First-token agreement with the projected decoder across four sampling budgets. The largest on-time setting gives 84% on books, 92% on news and 64% on random inputs.](paper/agreement.svg)
 
-The current study uses pretrained GPT-2 Small, 256-token prefixes and four sampling budgets. Each source contributes 100 inputs. For each input and budget we simulate readout under two score rules, giving 1,200 pairs of trials.
+## Which prediction is preserved?
 
-| Agreement with the projected decoder | PG-19 books | CNN/DailyMail news | Random tokens |
-|---|---:|---:|---:|
-| Largest budget within the CPU median · 173,886 samples | 84% | 92% | 64% |
-| Largest tested budget · 2,391,765 samples | 98% | 98% | 94% |
+Each of 300 prefixes contains 256 tokens. The three groups contain 100 PG-19 books, 100 CNN/DailyMail articles and 100 random sequences. The same pretrained weights are used throughout.
 
-**One budget for both real-text groups.** The highest observed on-time agreement in the weaker group was 84%. Only the largest tested budget reached 95% on both text sources. Its projected sampling time was 13.75 times the measured CPU median. Intermediate budgets remain untested.
+| Attention rule | Reference | With simulated readout | What the pair measures |
+|---|---|---|---|
+| Native GPT-2 | A | D | Preservation of the original model's decision |
+| Projected scores | B | C | Preservation of the modified model's decision |
 
-**Reference model.** At the largest budget the same projected path matched native GPT-2 on just 5 of 100 books and 0 of 100 news articles. Direct readout under native attention preserved 95 decisions in each group at that sample count. Only the projected decoder has a measured CPU baseline.
+The chart compares **B and C**. Changing the score rule already changed the predicted token on 94 books and all 100 news inputs. At the largest budget, C matched A on only 5 books and no news inputs. Applying readout directly to native attention preserved 95 of 100 decisions in each text group. These comparisons measure agreement between predictions. The [native control](gpt2/results/native_summary.csv) has no separate CPU timing baseline.
 
-The budget counts samples per hidden row per stage. The time model assumes 1,000 engines, 1 μs per complete sample and no other costs. The 979.699 ms deadline is the median of nine CPU runs on one book prefix. All quantum times are estimates.
+## From an agreement target to a time budget
 
-## Find the evidence
+We test each sample count against both text groups separately. A count qualifies only if both reach the target. We then compare sampling time with the CPU median for B.
 
-| Question | Files |
-|---|---|
-| How do I reproduce the current study? | [Protocol and commands](gpt2/README.md#reproduce) · [Projected readout](gpt2/readout.py) · [Native control](gpt2/native_readout.py) · [News sampling](gpt2/news100.py) |
-| Which inputs and predictions were paired? | [Projected trials](gpt2/trials/projected_trials.csv) · [Native trials](gpt2/trials/native_trials.csv) |
-| What changed under native attention? | [Projected estimates](gpt2/results/projected_summary.csv) · [Paired differences](gpt2/results/native_summary.csv) |
-| Which budgets meet both constraints? | [Agreement thresholds](gpt2/results/thresholds.csv) · [Agreement and latency](gpt2/results/joint_feasibility.csv) |
-| What if the hardware assumptions change? | Download [feasibility.html](gpt2/feasibility.html) and open it locally. It works offline and holds the observed decisions fixed. |
+| Target | Smallest qualifying count tested | Books / news | Sampling time | Within CPU time? |
+|---|---:|---:|---:|---|
+| 80% | 173,886 | 84% / 92% | 979.678 ms | Yes |
+| 85% | 265,752 | 89% / 92% | 1,497.258 ms | No |
+| 90% | 2,391,765 | 98% / 98% | 13,475.208 ms | No |
+| 95% | 2,391,765 | 98% / 98% | 13,475.208 ms | No |
+| 99% | None | — | — | — |
 
-## Check the archived results
+The CPU median was **979.699 ms** across nine runs on a single book prefix. At 173,886 samples per row per stage, just **20.934 microseconds** remain for other work. Sampling times assume 1,000 parallel engines, one microsecond per complete sample and zero other costs. No quantum device was timed. Intermediate counts remain untested, so 13.75× describes one tested schedule. It does not bound the fastest possible implementation.
 
-Use Python 3.12 in a clean environment. Run from the repository root.
+[Joint feasibility](gpt2/results/joint_feasibility.csv) · [Thresholds by group](gpt2/results/thresholds.csv) · [Timing and uncertainty](gpt2/results/projected_summary.csv)
+
+## Reproduce the results
+
+Run the following from the repository root with Python 3.12.
 
 ```bash
 python -m pip install -r requirements.txt
@@ -41,17 +45,15 @@ python -m gpt2.readout audit
 python -m gpt2.native_readout audit
 ```
 
-These commands regenerate the four result tables from archived records without downloading weights or corpora. For a full inference replay, follow [the model setup](gpt2/README.md#replay-with-model-weights). Downloaded assets and new runs stay in the ignored `gpt2/work/` directory.
+The audits pair 1,200 input–budget combinations and regenerate four result tables from the trial logs. They run offline once dependencies are installed. For inference with model weights, see [replay instructions](gpt2/README.md#replay-with-model-weights).
 
-## Earlier synthetic study
-
-The [synthetic decoder](synthetic/README.md) uses random weights and 128-token prompts for its paired experiment. Its inputs, manuscript and outputs remain at their original paths for reproducibility.
-
-| Directory | Historical material |
+| Task | File |
 |---|---|
-| [synthetic/](synthetic/) | Benchmark, latency model, QROM analysis, validation and figure scripts. The GPT-2 code reuses the signed sampling and timing routines. |
-| [data/](data/) | Synthetic inputs, CPU timings, pilot records and resource scenarios |
-| [outputs/](outputs/) | Synthetic tables, figures and threshold calculations |
-| [latex/](latex/) | Earlier manuscript section and figures |
+| Inspect row reconstruction and the integer schedule | [sampling.py](gpt2/sampling.py) |
+| Check the projected baseline, sampling budgets and timing observations | [readout.py](gpt2/readout.py) |
+| Reproduce native attention at the same sample counts | [native_readout.py](gpt2/native_readout.py) |
+| Inspect news selection and exclusions | [news100.py](gpt2/news100.py) |
+| Change the hardware assumptions at fixed observed agreement | Download [feasibility.html](gpt2/feasibility.html) and open it locally |
+| Use the two manuscript tables | Include [gpt2_results.tex](paper/gpt2_results.tex) with the booktabs package |
 
-The random-token group in the current study uses pretrained weights. Keep it separate from the earlier random-weight study. For the original flat file layout cited in the draft, see [the pinned experiment archive](https://github.com/nzt1005/quantum-transformer-resource-estimation_v2/tree/52c96e1).
+[Reproduction archive](archive/)
