@@ -1,5 +1,9 @@
 # GPT-2 Small · 256-token readout study
 
+[Overview](../README.md) · [Joint feasibility](#joint-feasibility-under-a-cpu-deadline) · [Trial logs](trials/) · [Result tables](results/) · [Reproduction steps](#reproduce) · [Offline calculator](feasibility.html)
+
+**Which sample budgets meet the agreement target before the CPU deadline?** Each of 300 prefixes is tested at four budgets under both score rules. We hold the pretrained checkpoint fixed across the entire study.
+
 At the 979.699 ms CPU deadline, readout preserved 92 of 100 projected news predictions, 84 book predictions and 64 random predictions. In news, native and projected choices already differed on every input before adding readout. Thus 92% measures fidelity to the modified model, not native accuracy. Neither projected setting within the deadline met the 95% target in any group.
 
 All groups use the same checkpoint and the same four sampling schedules. A uses native FP32 attention, B uses the projected score rule, C adds readout to B, and D adds the same readout protocol to A. Each target is a single next token.
@@ -19,7 +23,7 @@ All groups use the same checkpoint and the same four sampling schedules. A uses 
 | news | 265,752 | 1497.258 | 92/100 | 86.0%–97.0% | 0.06548 | 0/100 | 0/100 |
 | news | 2,391,765 | 13475.208 | 98/100 | 95.0%–100.0% | 0.01890 | 0/100 | 0/100 |
 
-[Joint feasibility under a CPU deadline](#joint-feasibility-under-a-cpu-deadline) compares the agreement and time constraints at five targets.
+[Projected trial log](trials/projected_trials.csv) · [Projected summary](results/projected_summary.csv) · [Code](readout.py)
 
 ## Native attention control D
 
@@ -46,7 +50,7 @@ On books, native TV exceeded projected TV at every budget, including two setting
 
 The deadline is calibrated on B. The comparison for D holds sample counts fixed and makes no assumption about the cost of preparing native attention states. Each D trajectory uses the same seed rule as C. State-dependent draws can differ. We resample paired input IDs 10,000 times within each group (seed 784319). Intervals are marginal and do not measure repeated noise draws on fixed inputs.
 
-[Trial log](native_trials.csv) · [Paired estimates](native_summary.csv) · [Code](native_readout.py)
+[Trial log](trials/native_trials.csv) · [Paired estimates](results/native_summary.csv) · [Code](native_readout.py)
 
 ## Projected readout at the CPU deadline
 
@@ -60,6 +64,8 @@ Low and high refer to equal halves of the gap between the two largest B logits w
 
 ## Sampling-only break-even
 
+Download [feasibility.html](feasibility.html) and open the file in a browser to change the sample duration, number of parallel engines and reserved time. This offline view uses the four archived B–C agreement rates for each group. The timing model uses integer batches and one barrier per stage and block.
+
 | m | CPU multiple | Engines at 1 μs | 10% time reserved | 50% time reserved | Max ns per sample at 1,000 engines |
 |---:|---:|---:|---:|---:|---:|
 | 23,918 | 0.1376 | 138 | 153 | 276 | 7269.09 |
@@ -68,6 +74,8 @@ Low and high refer to equal halves of the gap between the two largest B logits w
 | 2,391,765 | 13.7544 | 13755 | 15283 | 27511 | 72.70 |
 
 ## Observed B–C agreement thresholds
+
+[Per-group threshold table](results/thresholds.csv)
 
 Lowest **tested** m meeting the point threshold. A dash means no tested setting reached it. These are neither minimum requirements nor confidence guarantees.
 
@@ -93,38 +101,15 @@ Given a target agreement with the projected decoder B, which tested sample count
 
 The best on-time agreement in the weaker of the two real-text groups was 84% (84% books, 92% news). At 95%, the only qualifying tested budget for both groups was 2,391,765, giving 98% in each and taking 13.75 times the CPU median in the sampling model. This ratio applies to that setting. Intermediate budgets remain untested. At the same budget, C matched native A on 5 books and 0 news inputs out of 100 each.
 
-After `python readout.py audit`, run this check from the repository root. It reports the lowest qualifying tested budget in parentheses for Fit and Late. Use the full timing columns to assess feasibility. The ratio rounded to 1.00 at 173,886 hides only 20.934 μs of remaining time.
+[Joint feasibility table](results/joint_feasibility.csv) · [Source and schedule assumptions](readout.py)
 
-```python
-import csv
-
-with open("summary.csv", newline="") as f:
-    rows = {(r["group"], int(r["m"])): r for r in csv.DictReader(f)}
-grid = sorted({m for group, m in rows})
-groups = ("pg19", "news", "random")
-assert len(grid) == 4 and len(rows) == 12
-
-def status(groups, target):
-    qualified = [m for m in grid
-                 if all(float(rows[g, m]["bc"]) >= target for g in groups)]
-    if not qualified:
-        return "miss"
-    for m in qualified:
-        if all(float(rows[g, m]["projected_ms"]) <= float(rows[g, m]["cpu_ms"])
-               for g in groups):
-            return f"fit({m})"
-    return f"late({qualified[0]})"
-
-for pct in (80, 85, 90, 95, 99):
-    print(pct, *(status([g], pct / 100) for g in groups),
-          status(["pg19", "news"], pct / 100))
-```
+The audit tests every budget on each selected group before choosing the smallest qualifying value. Compare full-precision times. The ratio displayed as 1.00 at 173,886 leaves only 20.934 μs for other work. The status uses observed proportions and gives no guarantee of population agreement.
 
 ## Protocol
 
 - Frozen GPT-2 Small. A uses native attention, B uses projected scores, C and D add two-stage readout to B and A respectively. B divides each head's query–key dot product by the product of the two projected Frobenius norms over the visible prefix. No extra temperature factor. As in [Phase 13](https://github.com/sane-wu-berkeley/quantum-transformer-qre/blob/285715c4e9ce54ca618e85104def25529e02c875/Phase13/replay.py), the score calculation and normalization use FP64, with FP32 value mixing. See also [Kerger's rollout protocol](https://github.com/PhillipKerger/quantum-transformer-qre/tree/ee49364/rollout_5090).
 - PG-19 uses all 100 test books. For each, fix the space before an alphabetic word nearest the book midpoint and take the preceding 256 tokens. Each book supplies one target. These are fresh positions, different from Kerger's Qwen targets. The random control takes a 256-token suffix and next ID from each of 100 seeded uniform sequences. Its target is arbitrary. Do not interpret random NLL as language quality.
-- CNN/DailyMail 3.0.0 test uses 100 independent articles. Exclude the 253 known document IDs from the cross-family anchors, Phases 11C, 11D, 12 validation and 15B manifests, plus identical article hashes. Shuffle with seed 20261227. Select one eligible word boundary after at least 256 tokens per article of at least 900 characters. The fixed sample is identified by doc, position and prefix digest in common.csv. Use these same 100 news targets for future comparisons.
+- CNN/DailyMail 3.0.0 test uses 100 independent articles. Exclude the 253 known document IDs from the cross-family anchors, Phases 11C, 11D, 12 validation and 15B manifests, plus identical article hashes. Shuffle with seed 20261227. Select one eligible word boundary after at least 256 tokens per article of at least 900 characters. The fixed sample is identified by doc, position and prefix digest in [projected_trials.csv](trials/projected_trials.csv). Use these same 100 news targets for future comparisons.
 - Simulate readout at each block output before the next block or final LayerNorm. Recover signed directions with the baseline two multinomial stages, restoring the exact pre-readout row norm for free. Read all positions in blocks 1–11 and only the last in block 12. Each prompt gets one seeded noisy path per score rule and budget. Each path recomputes subsequent hidden states. The simulation itself runs on a CPU.
 - The reference is B, batch one, one thread, AMD EPYC 9V74, nine repeats of the first book prefix after three warmups. Timing includes greedy selection and excludes downloading, loading and tokenization. This is a research implementation with FP64 score calculations and validation checks. No optimized native inference benchmark is implied.
 - Three fixed budgets use ceil(36 ln(768)/δ²) for δ = 0.1, 0.03 and 0.01. A fourth maximizes m within the CPU median. Sampling alone takes 2 × [11 × ceil(256m/P) + ceil(m/P)] waves, with P = 1,000 parallel engines and 1 μs per complete sample. Free access, no communication delay or other costs. Parallel-engine thresholds are discrete schedule estimates. The 10% and 50% reserves are sensitivity checks from the original baseline.
@@ -132,27 +117,40 @@ for pct in (80, 85, 90, 95, 99):
 
 ## Reproduce
 
-Use Linux, Python 3.12, and the repository root. Copy the repository to a fresh working directory before downloading public assets. Do not commit the cache.
+Run the commands below from the **repository root** with Python 3.12. Use the complete repository because the timing and reconstruction routines are shared with [the synthetic study](../synthetic/).
+
+### Offline audit
+
+```bash
+python -m pip install -r requirements.txt
+python -m gpt2.readout audit
+python -m gpt2.native_readout audit
+```
+
+The two commands regenerate all four CSVs in [results/](results/) from the archived trials and the nine CPU timings in [readout.py](readout.py). They require no model weights, raw articles or quantum hardware. The second command pairs 1,200 rows on group, document and budget. It checks the prefix digest, position, target, native prediction and native loss before recomputing the paired intervals.
+
+| Archived file | Contents |
+|---|---|
+| [projected_trials.csv](trials/projected_trials.csv) | A, B and C. This was called `common.csv` at [52c96e1](https://github.com/nzt1005/quantum-transformer-resource-estimation_v2/tree/52c96e1). |
+| [native_trials.csv](trials/native_trials.csv) | A and D on the same 300 inputs and four budgets. |
+| [projected_summary.csv](results/projected_summary.csv) | Agreement, uncertainty, TV, NLL, timings and hardware thresholds for each input group and budget. |
+| [native_summary.csv](results/native_summary.csv) | A–D and B–C agreement, paired differences and bootstrap intervals. |
+| [thresholds.csv](results/thresholds.csv) | Lowest tested count meeting each agreement target, ignoring the deadline. |
+| [joint_feasibility.csv](results/joint_feasibility.csv) | Agreement and deadline checked jointly, including a shared budget across books and news. |
+
+### Replay with model weights
+
+The original run used Linux and CPU inference. The following steps also download the checkpoint and source corpora. The version pins reproduce the recorded setup.
 
 ```bash
 python -m pip install -r requirements.txt
 python -m pip install torch==2.16.0 --index-url https://download.pytorch.org/whl/cpu
 python -m pip install transformers==4.57.3 tokenizers==0.22.2 safetensors==0.8.0 pyarrow==25.0.1
-python readout.py audit
-python readout.py prepare
-python readout.py replay
+python -m gpt2.readout prepare
+python -m gpt2.readout replay
+python -m gpt2.native_readout run --workers 8
 ```
 
-Audit regenerates summary.csv and thresholds.csv using the archived trials and raw timing constants embedded in the script. Prepare verifies the combined SHA-256 manifest before reconstructing inputs. Replay uses the archived budget and writes replay.csv. Use `python readout.py fresh` instead to measure a new CPU deadline and write fresh.csv. The run refuses to replace a trial file. Floating-point differences across builds can affect multinomial trajectories.
+Preparation checks the combined asset digest. The two replay commands write `replay.csv` and `native_replay.csv` in the ignored `gpt2/work/` directory. They refuse to overwrite an existing trial file. For a different CPU deadline, use `python -m gpt2.readout fresh` after preparation and keep the new measurements separate. Floating-point differences can affect discrete predictions and draws. The archived and fresh runs never share output paths.
 
-### Audit and replay D
-
-Run these in the same environment. The audit joins all 1,200 archived rows on group, document and budget. It checks prefix digest, position, target, native top choice and native loss. The run uses the prepared checkpoint and inputs and eight worker processes as in the archived D run. Use a fresh filename for the replay. The audit regenerates native_summary.csv, so use a working copy to preserve the archived summary.
-
-```bash
-python native_readout.py audit
-python readout.py prepare
-python native_readout.py run --workers 8 --trials native_replay.csv
-```
-
-The full design contains 300 prefixes × 4 budgets × 2 noisy paths = 2,400 trajectories. A and B are deterministic references. Columns ad_only and bc_only count inputs where only the indicated path preserves its own reference. The native and projected paths also differ in score arithmetic precision as described above. Differences cannot by themselves establish an attention-entropy mechanism.
+The full design contains 300 prefixes × 4 budgets × 2 noisy paths = 2,400 trajectories. A and B supply deterministic references. In the paired results, `ad_only` and `bc_only` count inputs where exactly one path preserves its own reference. The paths also differ in arithmetic precision, so this comparison cannot establish an attention-entropy mechanism.
