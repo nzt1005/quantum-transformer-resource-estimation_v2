@@ -1,6 +1,6 @@
-"""Section 7.8: smallest tested budget meeting each first-token agreement target.
+"""Historical synthetic study (128 tokens): smallest tested budget meeting each first-token agreement target.
 
-Run: python accuracy_budget.py
+Run from the repository root with python -m synthetic.accuracy_budget
 Uses observed agreement on 100 synthetic pairs, not a statistical guarantee.
 """
 import csv
@@ -8,7 +8,7 @@ from pathlib import Path
 from math import ceil
 
 # Section 7.6: samples per row per stage -> observed top-1 agreement (%).
-# Add new paired experiment results here when available.
+# These observations use synthetic weights. Keep the GPT-2 results separate.
 AGREEMENT = {23918: 54, 65039: 76, 265752: 87, 2391765: 98}
 TARGETS = [80, 85, 90, 95, 99]
 CPU_MS = 183.30
@@ -31,10 +31,10 @@ def estimate(target):
 
 
 if __name__ == "__main__":
-    path = Path(__file__).parent / "outputs" / "accuracy_budget_results.csv"
+    path = Path(__file__).resolve().parents[1] / "outputs" / "accuracy_budget_results.csv"
     path.parent.mkdir(exist_ok=True)
     with path.open("w", newline="") as output:
-        writer = csv.writer(output)
+        writer = csv.writer(output, lineterminator="\n")
         writer.writerow(["target_pct", "min_tested_m", "observed_pct",
                          "modeled_ms", "ratio_to_cpu", "status"])
         for target in TARGETS:
