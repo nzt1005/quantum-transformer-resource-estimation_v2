@@ -1,23 +1,22 @@
 """D: replay the archived budgets using native GPT-2 attention with readout.
 
-Use the environment in READOUT.md and run python readout.py prepare first.
-python native_readout.py run     # writes native_trials.csv, refuses overwrite
-python native_readout.py audit   # pairs with common.csv and regenerates summary
+Run python -m gpt2.native_readout audit for the paired archive check.
+Run python -m gpt2.readout prepare before replaying the model.
 """
-import readout as r
+from . import readout as r
 import argparse
 import csv
 import json
 import multiprocessing as mp
 from pathlib import Path
 import numpy as np
-import torch
 
 GROUPS = {"news": 1, "pg19": 2, "random": 3}
 GRID = tuple(r.ARCHIVED["grid"])
 
 
 def trial(job):
+    import torch
     group, doc, position, seq = job
     n = 256
     prefix = seq[-n - 1 : -1]
@@ -39,6 +38,7 @@ def trial(job):
 
 
 def run(path, workers):
+    import torch
     if path.exists():
         raise FileExistsError(path)
     jobs = json.loads(Path("base.json").read_text()) + list(r.news("gpt2", 100))
@@ -76,9 +76,9 @@ def read_rows(path):
     return rows
 
 
-def audit(path):
+def audit(path, summary_path):
     """AD minus BC, in percentage points. Resample whole inputs within group."""
-    src, dst = read_rows(Path("common.csv")), read_rows(path)
+    src, dst = read_rows(r.TRIALS / "projected_trials.csv"), read_rows(path)
     if src.keys() != dst.keys():
         raise ValueError("Input or budget mismatch")
     for k, row in src.items():
@@ -132,19 +132,28 @@ def audit(path):
                 nll_a=values("nll_a").mean() if g != "random" else "",
                 nll_d=values("nll_d").mean() if g != "random" else "",
             ))
-    with open("native_summary.csv", "w", newline="") as out:
+    summary_path.parent.mkdir(exist_ok=True)
+    with summary_path.open("w", newline="") as out:
         writer = csv.DictWriter(out, list(summary[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(summary)
-    print("Matched 1,200 prompt-budget pairs. Wrote native_summary.csv.")
+    print(f"Matched 1,200 prompt-budget pairs. Wrote {summary_path}.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["run", "audit"])
     parser.add_argument("--workers", type=int, default=7)
-    parser.add_argument("--trials", type=Path, default=Path("native_trials.csv"))
+    parser.add_argument("--trials", type=Path, help="Path to custom native trials")
     args = parser.parse_args()
+    path = args.trials.resolve() if args.trials else r.TRIALS / "native_trials.csv"
     if args.action == "run":
-        run(args.trials, args.workers)
-    audit(args.trials)
+        if args.trials is None:
+            path = r.WORK / "native_replay.csv"
+        r.use_workdir()
+        run(path, args.workers)
+    if path == r.TRIALS / "native_trials.csv":
+        summary_path = r.RESULTS / "native_summary.csv"
+    else:
+        summary_path = path.with_name(path.stem + "_summary.csv")
+    audit(path, summary_path)
