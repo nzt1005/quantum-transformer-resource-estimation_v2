@@ -1,5 +1,5 @@
-"""Frozen GPT-2 and paired readout evaluation. Run at repository root on Linux.
-See READOUT.md for commands and assumptions. No model fitting or QPU execution.
+"""Frozen GPT-2 and paired readout evaluation. Run from the repository root.
+See gpt2/README.md for commands and assumptions. No model fitting or QPU execution.
 """
 
 import os
@@ -7,11 +7,35 @@ import os
 for k in ("QT_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ[k] = "1"
 from pathlib import Path
-import urllib.request, hashlib, sys, time
+import csv
+import hashlib
+import json
+import math
+import random
+import time
+import urllib.request
+from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import multiprocessing as mp
+import numpy as np
+
+from synthetic.benchmark import tomo, shots
+from synthetic.deadline import cap
+from synthetic.estimate import waves
+
+ROOT = Path(__file__).resolve().parent
+TRIALS = ROOT / "trials"
+RESULTS = ROOT / "results"
+WORK = ROOT / "work"
+
+
+def use_workdir():
+    """Keep checkpoints, source corpora and new runs out of the archived results."""
+    WORK.mkdir(exist_ok=True)
+    os.chdir(WORK)
+
 
 hf = "https://huggingface.co/"
-source = "https://raw.githubusercontent.com/sane-wu-berkeley/quantum-transformer-qre/285715c4e9ce54ca618e85104def25529e02c875/"
 
 
 def fetch(x):
@@ -64,10 +88,6 @@ def acquire(models):
     return sums
 
 
-import random, json, hashlib, pathlib, numpy as np
-from tokenizers import Tokenizer
-from pathlib import Path
-
 SEED = 20261227
 
 
@@ -80,6 +100,7 @@ def digest(ids):
 
 
 def make(model):
+    from tokenizers import Tokenizer
     t = Tokenizer.from_file(model + "/tokenizer.json")
 
     def enc(text):
@@ -111,16 +132,9 @@ def make(model):
         yield "random", str(j), -1, list(map(int, ids))
 
 
-def news(model,count):
-    from news100 import independent
-    return independent(model,count)
-
-from benchmark import tomo, shots
-from deadline import cap
-from estimate import waves
-import numpy as np, torch, json, csv, time, sys, platform, multiprocessing as mp
-from pathlib import Path
-from transformers import AutoModelForCausalLM, AttentionInterface
+def news(model, count):
+    from .news100 import independent
+    return independent(model, count)
 
 
 def attention(module, query, key, value, attention_mask=None, **kw):
@@ -139,10 +153,8 @@ def attention(module, query, key, value, attention_mask=None, **kw):
     return (p @ value).transpose(1, 2).contiguous(), p
 
 
-AttentionInterface.register("projected", attention)
-
-
 def hook(block, args, out):
+    import torch
     global rows
     if noise is None:
         return
@@ -160,6 +172,9 @@ def hook(block, args, out):
 
 
 def load(name):
+    import torch
+    from transformers import AutoModelForCausalLM, AttentionInterface
+    AttentionInterface.register("projected", attention)
     global net, layers, model
     model = name
     torch.set_num_threads(1)
@@ -176,8 +191,13 @@ def load(name):
         b.register_forward_hook(hook)
 
 
-@torch.inference_mode()
 def forward(ids, project=True, m=None, rng=None):
+    import torch
+    with torch.inference_mode():
+        return _forward(ids, project, m, rng)
+
+
+def _forward(ids, project, m, rng):
     global calls, noise, rows
     calls = rows = 0
     noise = None if m is None else (m, rng)
@@ -189,6 +209,7 @@ def forward(ids, project=True, m=None, rng=None):
 
 
 def cpu(seq):
+    import torch
     x = torch.tensor([seq])
     for _ in range(3):
         forward(x).argmax()
@@ -206,6 +227,7 @@ def tv(a, b):
 
 
 def trial(job):
+    import torch
     g, doc, pos, seq, n, budgets = job
     ids = torch.tensor([seq[-n - 1 : -1]])
     y = seq[-1]
@@ -247,6 +269,7 @@ def trial(job):
 
 
 def run(name, n, count, workers, tag, extra=(), replay=None, start=0, only_news=False):
+    import torch
     global pg_offsets
     load(name)
     base = json.load(open("base.json"))
@@ -286,14 +309,6 @@ def run(name, n, count, workers, tag, extra=(), replay=None, start=0, only_news=
                 print(j + 1, time.ctime(), flush=True)
 
 
-import csv, sys, math, json
-from collections import defaultdict, Counter
-from pathlib import Path
-import numpy as np
-from estimate import waves
-from deadline import cap
-
-
 def engines(n, m, seconds):
     lo, hi = 0, n * m
     if waves(n, 12, m, hi) > seconds * 1e6:
@@ -307,11 +322,10 @@ def engines(n, m, seconds):
     return hi
 
 
-def audit(tags):
+def audit(logs):
     groups = defaultdict(dict)
     times = {}
-    for tag in tags:
-        info = json.loads(Path(tag + ".json").read_text())
+    for log, info in logs:
         name, n = info["model"], info["n"]
         t = float(np.median(info["times"]))
         assert (
@@ -320,7 +334,7 @@ def audit(tags):
         )
         assert times.setdefault((name, n), t) == t
         seen = set()
-        with open(tag + ".csv") as f:
+        with log.open(newline="") as f:
             for r in csv.DictReader(f):
                 assert r["model"] == name and int(r["n"]) == n
                 k = (name, n, r["group"])
@@ -401,14 +415,17 @@ def audit(tags):
     return results
 
 
-def write_summary(tags):
-    results = audit(tags)
-    with open("summary.csv", "w") as f:
-        w = csv.DictWriter(f, fieldnames=results[0])
+TARGETS = (0.80, 0.85, 0.90, 0.95, 0.99)
+
+
+def write_summary(results, output):
+    output.mkdir(exist_ok=True)
+    with (output / "projected_summary.csv").open("w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=results[0], lineterminator="\n")
         w.writeheader()
         w.writerows(results)
-    with open("thresholds.csv", "w") as f:
-        w = csv.writer(f)
+    with (output / "thresholds.csv").open("w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(
             [
                 "model",
@@ -421,7 +438,7 @@ def write_summary(tags):
             ]
         )
         for k in sorted({(r["model"], r["n"], r["group"]) for r in results}):
-            for a in [0.8, 0.85, 0.9, 0.95, 0.99]:
+            for a in TARGETS:
                 first = next(
                     (
                         r
@@ -441,6 +458,39 @@ def write_summary(tags):
                         ),
                     ]
                 )
+
+
+def joint_feasibility(results, output):
+    """Require a single tested m to pass separately in every selected group."""
+    index = {(r["group"], r["m"]): r for r in results}
+    grid = ARCHIVED["grid"]
+    groups = ("pg19", "news", "random")
+    expected = {(g, m) for g in groups for m in grid}
+    if set(index) != expected or len(results) != len(expected):
+        raise ValueError("Incomplete or duplicated result grid")
+    scopes = {g: (g,) for g in groups}
+    scopes["both_real_text"] = ("pg19", "news")
+    with (output / "joint_feasibility.csv").open("w", newline="") as f:
+        writer = csv.writer(f, lineterminator="\n")
+        writer.writerow(["target_pct", "scope", "status", "lowest_tested_m",
+                         "min_agreement_pct", "modeled_ms", "cpu_ms"])
+        for target in TARGETS:
+            for label, selected in scopes.items():
+                candidates = []
+                for m in sorted(grid):
+                    rows = [index[g, m] for g in selected]
+                    agreement = min(r["bc"] for r in rows)
+                    if agreement < target:
+                        continue
+                    fits = all(r["projected_ms"] <= r["cpu_ms"] for r in rows)
+                    candidates.append((fits, m, agreement, rows[0]["projected_ms"]))
+                limit = index[selected[0], grid[0]]["cpu_ms"]
+                if not candidates:
+                    values = ["miss", "", "", ""]
+                else:
+                    fits, m, rate, ms = next((r for r in candidates if r[0]), candidates[0])
+                    values = ["fit" if fits else "late", m, round(100 * rate, 8), ms]
+                writer.writerow([round(100 * target), label, *values, limit])
 
 
 ARCHIVED = {
@@ -482,20 +532,21 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["prepare", "replay", "fresh", "audit"])
     parser.add_argument("--workers", type=int, default=7)
     args = parser.parse_args()
-    if not Path("common.json").exists():
-        Path("common.json").write_text(json.dumps(ARCHIVED))
-    if args.action == "prepare":
-        prepare()
-    elif args.action == "audit":
-        write_summary(["common"])
-        with open("common.csv") as f:
-            assert Counter(r["group"] for r in csv.DictReader(f)) == {"pg19":400, "news":400, "random":400}
+    if args.action == "audit":
+        if not __debug__:
+            raise RuntimeError("Run without -O so archive checks remain active")
+        results = audit([(TRIALS / "projected_trials.csv", ARCHIVED)])
+        if any(r["size"] != 100 for r in results):
+            raise ValueError("Expected 100 prefixes per group")
+        write_summary(results, RESULTS)
+        joint_feasibility(results, RESULTS)
+        print("Checked 1,200 projected trials. Wrote summaries in gpt2/results/.")
     else:
-        run(
-            "gpt2",
-            256,
-            100,
-            args.workers,
-            args.action,
-            replay="common.json" if args.action == "replay" else None,
-        )
+        use_workdir()
+        if args.action == "prepare":
+            prepare()
+        else:
+            if args.action == "replay":
+                Path("common.json").write_text(json.dumps(ARCHIVED))
+            run("gpt2", 256, 100, args.workers, args.action,
+                replay="common.json" if args.action == "replay" else None)
