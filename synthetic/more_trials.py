@@ -1,5 +1,5 @@
 """Same inputs, other tomography error settings. Run after benchmark.py."""
-from benchmark import net,D,L,V,quality,save
+from .benchmark import net,D,L,V,quality,save
 if __name__=='__main__':
     model=net(D,L,V)
     rows=list(quality(model,12,2048,3,[.1,.03]))
