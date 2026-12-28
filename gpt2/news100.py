@@ -1,4 +1,6 @@
-import readout as r, random, json, csv
+from . import readout as r
+import random, json, csv
+from pathlib import Path
 import pyarrow.parquet as pq
 
 EXCLUDE = [
@@ -259,9 +261,10 @@ EXCLUDE = [
 
 
 def independent(model, count):
+    from tokenizers import Tokenizer
     rows = pq.read_table("news.parquet", columns=["article"])["article"].to_pylist()
     assert len(rows) == 11490
-    t = r.Tokenizer.from_file("gpt2/tokenizer.json")
+    t = Tokenizer.from_file("gpt2/tokenizer.json")
     seen = {r.sha(rows[i].encode()) for i in EXCLUDE}
     rng = random.Random(r.SEED)
     order = list(range(len(rows)))
@@ -298,11 +301,13 @@ def independent(model, count):
 if __name__ == "__main__":
     import sys
 
+    r.use_workdir()
     r.news = independent
-    r.Path("news100.json").write_text(json.dumps(r.ARCHIVED))
+    Path("news100.json").write_text(json.dumps(r.ARCHIVED))
     if "audit" not in sys.argv:
         r.run("gpt2", 256, 100, 7, "news100", replay="news100.json", only_news=True)
     rs = list(csv.DictReader(open("news100.csv")))
     assert len(rs) == 400 and len(set(x["doc"] for x in rs)) == 100
     assert not set(int(x["doc"]) for x in rs).intersection(EXCLUDE)
-    r.write_summary(["news100"])
+    results = r.audit([(Path("news100.csv"), json.loads(Path("news100.json").read_text()))])
+    r.write_summary(results, Path("news_summary"))
