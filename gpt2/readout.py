@@ -4,7 +4,7 @@ See gpt2/README.md for commands and assumptions. No model fitting or QPU executi
 
 import os
 
-for k in ("QT_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+for k in ("QT_THREADS", "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS"):
     os.environ[k] = "1"
 from pathlib import Path
 import csv
@@ -19,9 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 import multiprocessing as mp
 import numpy as np
 
-from synthetic.benchmark import tomo, shots
-from synthetic.deadline import cap
-from synthetic.estimate import waves
+from .sampling import cap, shots, tomo, waves
 
 ROOT = Path(__file__).resolve().parent
 TRIALS = ROOT / "trials"
