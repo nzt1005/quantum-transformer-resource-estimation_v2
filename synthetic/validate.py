@@ -1,8 +1,8 @@
 """Internal consistency tests; these do not certify a quantum implementation."""
 import math
 import numpy as np
-import benchmark as bench
-import estimate as e
+from . import benchmark as bench
+from . import estimate as e
 def check():
     assert e.rows_needed(2048,12)==22529 and e.rows_needed(2048,1)==1
     assert e.shots(768,.01)==2391765

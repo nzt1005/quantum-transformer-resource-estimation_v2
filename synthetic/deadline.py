@@ -1,12 +1,12 @@
 """Matched first-token readout experiment on fresh prompts. No hardware time measured here."""
 import os
 os.environ['QT_THREADS']='1'
-import benchmark as b
-from estimate import waves
+from . import benchmark as b
+from .estimate import waves
 import numpy as np
 import csv,math
 from pathlib import Path
-data=Path(__file__).resolve().parent/'data'
+data=Path(__file__).resolve().parents[1]/'data'
 def cap(n,l,p,us,t):
     lo,hi=0,math.ceil(t*1e6*p/us)+1
     while hi-lo>1:

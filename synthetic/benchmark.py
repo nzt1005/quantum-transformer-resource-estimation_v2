@@ -10,7 +10,7 @@ from scipy.special import ndtr
 from threadpoolctl import threadpool_info
 from math import ceil,log,sqrt
 
-DATA=Path(__file__).resolve().parent/'data'
+DATA=Path(__file__).resolve().parents[1]/'data'
 DATA.mkdir(exist_ok=True)
 V,D,L=50257,768,12
 SEED=20261206

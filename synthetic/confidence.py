@@ -3,7 +3,7 @@ This is a local bound relative to the state actually provided, not an
 end-to-end guarantee for logits. No re-normalization in the bound.
 """
 from math import sqrt,comb
-from estimate import read,save,shots,rows_needed
+from .estimate import read,save,shots,rows_needed
 def budget(d,r,eta):
     p=d**(-.83)
     if p>=.5:raise ValueError("need a one-run bound below 1/2")

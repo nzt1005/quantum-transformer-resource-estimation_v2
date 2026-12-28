@@ -1,6 +1,6 @@
-"""Run with Python from any directory. Input: archived data. Output: figures and numeric checks."""
-from deadline import cap
-from estimate import waves,shots,rows_needed
+"""Run python -m synthetic.analysis from the repository root. Input: archived data. Output: figures and numeric checks."""
+from .deadline import cap
+from .estimate import waves,shots,rows_needed
 import csv, math
 from pathlib import Path
 import numpy as np
@@ -8,7 +8,7 @@ import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.ticker import FuncFormatter
-base=Path(__file__).resolve().parent
+base=Path(__file__).resolve().parents[1]
 path=base/'outputs'
 path.mkdir(exist_ok=True)
 def data(n):

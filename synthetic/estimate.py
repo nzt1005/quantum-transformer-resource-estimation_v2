@@ -6,8 +6,8 @@ from math import ceil,log,log2,sqrt,pi
 from pathlib import Path
 from functools import lru_cache
 import numpy as np
-from qrom_budget import sequence_tables,lookup_options
-DATA=Path(__file__).resolve().parent/'data'
+from .qrom_budget import sequence_tables,lookup_options
+DATA=Path(__file__).resolve().parents[1]/'data'
 def read(name):
     with (DATA/(name+'.csv')).open() as f:return list(csv.DictReader(f))
 def save(name,rows):

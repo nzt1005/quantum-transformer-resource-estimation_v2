@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>First-token readout | GPT-2 Small</title>
+<style>
+:root{--ink:#172f3d;--teal:#006c63;--muted:#4e6371;--line:#cdd9d8;--paper:#fff;--clay:#97401d}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f6f5;color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{width:min(1100px,94%);margin:32px auto 48px}
+header,footer,.flex{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding-bottom:12px}
+.kicker,th{font-size:.76rem;letter-spacing:.08em;font-weight:700;text-transform:uppercase}
+.kicker{color:var(--teal)}
+h1,h2{font:normal 2.45rem/1.14 Georgia,serif;letter-spacing:-.025em;margin:27px 0 9px}
+h2{font-size:1.6rem;margin:0}
+p{margin:5px 0 15px;max-width:83ch}
+p,small,footer{color:var(--muted)}
+button,select,input{font:inherit;color:var(--ink);background:white;padding:8px 10px;border:1px solid #94a9ad;border-radius:6px}
+button{font-size:.85rem;cursor:pointer}
+button:hover{border-color:var(--teal);color:var(--teal)}
+:focus-visible{outline:3px solid #4c92c2;outline-offset:3px}
+form{display:grid;grid-template-columns:1.6fr repeat(4,1fr);gap:14px;margin:25px 0 16px}
+label{display:flex;flex-direction:column;gap:6px;font-size:.86rem;font-weight:600}
+select,input{width:100%;font-weight:400;font-size:.95rem;min-height:42px}
+.result{background:var(--ink);color:white;padding:20px 24px;border-radius:12px 12px 0 0}
+.result p{max-width:none;margin:5px 0 0;color:#dfebf2;font-size:.96rem}
+#mode{font-size:.8rem;letter-spacing:.08em;text-transform:uppercase;color:#9ce0d1}
+.panel{background:var(--paper);border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px}
+.scroll{overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+td,th{border-bottom:1px solid #e2eae9;padding:15px 18px}
+th{background:#eaf1ef;font-size:.71rem;color:var(--muted)}
+td:first-child,th:first-child{text-align:left}
+.rail{background:#e3ebeb;height:7px;border-radius:2px;position:relative;width:100%;min-width:145px}
+.rail i{display:block;background:var(--teal);height:100%;border-radius:2px}
+.rail b{position:absolute;top:-5px;width:2px;height:17px;background:var(--clay)}
+.bar{display:grid;grid-template-columns:1fr 46px;align-items:center;gap:8px}
+.kind{font-size:.86rem;font-weight:650;display:inline-block;min-width:68px;text-align:center;padding:4px 10px;border-radius:5px}
+.fit{color:#065e55;background:#d9f2e8}.miss{background:#edf0f3;color:#415461}.late{background:#fbe9d9;color:#8e401f}
+.notes{font-size:.87rem;padding:15px 18px;color:var(--muted)}
+details{padding:14px 0;border-bottom:1px solid var(--line)}summary{cursor:pointer;font-weight:600}
+details p{font-size:.94rem;max-width:96ch;margin:10px 0 2px}
+footer{font-size:.8rem;margin-top:20px}
+@media(max-width:850px){form{grid-template-columns:1fr 1fr}label:first-child{grid-column:1/-1}main{margin-top:18px}td,th{padding:12px}h1{font-size:2rem}.result{padding:18px}.bar{grid-template-columns:1fr 42px}.rail{min-width:86px}}
+</style>
+</head>
+<body>
+<main>
+<header><span class="kicker">GPT-2 Small &nbsp; / &nbsp; 256 tokens &nbsp; / &nbsp; 300 prefixes</span><button type="reset" form="controls">Reset to study settings</button></header>
+<h1>Can readout meet the CPU deadline?</h1>
+<p>Change the agreement target or sampling schedule. The four observed agreement rates stay fixed. Each time estimate uses the same 979.699 ms CPU reference.</p>
+<form id="controls">
+<label>Evaluation group<select id="group"><option value="both_real_text">Books and news separately</option><option value="pg19">PG-19 books</option><option value="news">CNN/DailyMail news</option><option value="random">Random tokens</option></select></label>
+<label>Target agreement<select id="target"><option value="80">80%</option><option value="85">85%</option><option value="90">90%</option><option value="95" selected>95%</option><option value="99">99%</option></select></label>
+<label>Parallel engines<input id="engines" type="number" min="1" max="100000000" step="1" value="1000" required></label>
+<label>Time per sample (ns)<input type="number" id="ns" min="0.01" max="100000000" step="any" value="1000" required></label>
+<label>Time reserved<select id="reserve"><option value="0">0%</option><option value="10">10%</option><option value="50">50%</option></select></label>
+</form>
+<noscript>Enable JavaScript to calculate the four schedules offline.</noscript>
+<section class="result" aria-live="polite">
+<div class="flex"><h2 id="headline">Agreement and timing</h2><span id="mode"></span></div>
+<p id="why"></p>
+</section>
+<section class="panel">
+<div class="scroll" role="region" aria-label="Budget comparison" tabindex="0">
+<table>
+<thead><tr><th scope="col">Samples m</th><th scope="col">B–C agreement</th><th scope="col">Sampling (ms)</th><th scope="col">Min. engines</th><th scope="col">Outcome</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<div class="notes"><strong>Fit</strong> meets both requirements. <strong>Late</strong> reaches the target but exceeds the available time. <strong>Miss</strong> falls short of the agreement target. The vertical line marks the selected target. Minimum engines refer to timing alone.</div>
+</section>
+<details open><summary>What is being reproduced?</summary>
+<p>B applies projected-score attention to pretrained GPT-2. C adds two stages of readout at each block. Their agreement measures how often C reproduces B’s greedy token. At the largest budget, C matched 98 of 100 projected decisions in each text group but only five native choices on books and none on news. The native control D has no measured CPU baseline here.</p>
+<p>Each group contains 100 inputs. With both text sources selected, the chart uses the lower of their two agreement rates at the same budget. The random-token control is separate. The table reports sample proportions with no interpolation between budgets.</p>
+</details>
+<details><summary>How the schedule is calculated</summary>
+<p>Each stage uses m samples per hidden row. Eleven blocks return 256 rows each. The final block returns one. With P engines and a complete sample time of τ, sampling takes 2τ × (11 × ceil(256m/P) + ceil(m/P)). Each stage finishes before the next begins. Reserved time covers other work and reduces the available CPU budget.</p>
+<p>The CPU deadline is the median of nine runs on a single prefix. Increasing parallelism changes modeled time only. The experiment provides no measured quantum latency or minimum sample count outside the tested grid.</p>
+</details>
+<footer><span>Archived GPT-2 readout study · Zitian Ni</span><span>Source: results/projected_summary.csv · Offline calculation</span></footer>
+</main>
+<script>
+"use strict";
+// Each observation records the B–C agreement percentage out of 100.
+const observations = [
+  {m:23918,   pg19:48,news:54,random:33},
+  {m:173886,  pg19:84,news:92,random:64},
+  {m:265752,  pg19:89,news:92,random:73},
+  {m:2391765, pg19:98,news:98,random:94}
+];
+const cpu=979.6989339999982;
+function sampling(m,p,ns){return 2*ns*(11*Math.ceil(256*m/p)+Math.ceil(m/p))/1e6}
+function minimumEngines(m,ns,limit){
+  let lo=0,hi=256*m;
+  if(sampling(m,hi,ns)>limit) return null;
+  while(hi-lo>1){
+    const mid=Math.floor((lo+hi)/2);
+    if(sampling(m,mid,ns)<=limit) hi=mid;
+    else lo=mid;
+  }
+  return hi;
+}
+function evaluateGrid(group,target,p,ns,reserve){
+  const limit=cpu*(100-reserve)/100;
+  return observations.map(r=>{
+    const rate=group==="both_real_text"?Math.min(r.pg19,r.news):r[group];
+    const ms=sampling(r.m,p,ns);
+    const status=rate<target?"Miss":ms<=limit?"Fit":"Late";
+    return {m:r.m,rate,ms,status,min:minimumEngines(r.m,ns,limit)};
+  });
+}
+const el=id=>document.getElementById(id);
+const fmt=(x,d=0)=>x.toLocaleString("en-US",{minimumFractionDigits:d,maximumFractionDigits:d});
+function draw(){
+  const settings=el("controls");
+  const group=el("group").value,target=+el("target").value,p=+el("engines").value,ns=+el("ns").value,reserve=+el("reserve").value;
+  el("rows").replaceChildren();
+  if(!settings.checkValidity()){
+    el("headline").textContent="Check the hardware settings";
+    el("mode").textContent="";
+    el("why").textContent="Use 1 to 100,000,000 whole engines and 0.01 to 100,000,000 ns per sample.";
+    return;
+  }
+  const rows=evaluateGrid(group,target,p,ns,reserve);
+  const fit=rows.find(r=>r.status==="Fit"),late=rows.find(r=>r.status==="Late");
+  const limit=cpu*(100-reserve)/100;
+  el("mode").textContent=fmt(limit,3)+" ms available";
+  let explanation;
+  if(fit){
+    el("headline").textContent="The "+target+"% target fits";
+    explanation="The lowest qualifying tested budget is "+fmt(fit.m)+" samples per row per stage. It leaves "+fmt(limit-fit.ms,3)+" ms of the sampling allowance.";
+  }else if(late){
+    el("headline").textContent="The "+target+"% target exceeds the time budget";
+    explanation="The first qualifying budget needs "+fmt(late.ms,3)+" ms for sampling. "+(late.min===null?"Even one wave per stage takes too long.":"At this sample duration it would require at least "+fmt(late.min)+" engines.");
+  }else{
+    el("headline").textContent="No tested budget reaches "+target+"%";
+    explanation="The highest observed agreement is "+Math.max(...rows.map(r=>r.rate))+"%. More engines alone cannot change the recorded decisions.";
+  }
+  el("why").textContent=explanation;
+  for(const r of rows){
+    const tr=document.createElement("tr");
+    tr.innerHTML='<td>'+fmt(r.m)+'</td><td><div class="bar"><div class="rail" aria-hidden="true"><i style="width:'+r.rate+'%"></i><b style="left:'+target+'%"></b></div><span>'+r.rate+'%</span></div></td><td>'+fmt(r.ms,3)+'</td><td>'+(r.min===null?"No fit":fmt(r.min))+'</td><td><span class="kind '+r.status.toLowerCase()+'">'+r.status+'</span></td>';
+    el("rows").append(tr);
+  }
+}
+el("controls").addEventListener("input",draw);
+el("controls").addEventListener("submit",e=>e.preventDefault());
+el("controls").addEventListener("reset",()=>requestAnimationFrame(draw));
+draw();
+</script>
+</body>
+</html>
