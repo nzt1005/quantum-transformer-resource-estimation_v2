@@ -19,6 +19,8 @@ All groups use the same checkpoint and the same four sampling schedules. A uses 
 | news | 265,752 | 1497.258 | 92/100 | 86.0%–97.0% | 0.06548 | 0/100 | 0/100 |
 | news | 2,391,765 | 13475.208 | 98/100 | 95.0%–100.0% | 0.01890 | 0/100 | 0/100 |
 
+[Joint feasibility under a CPU deadline](#joint-feasibility-under-a-cpu-deadline) compares the agreement and time constraints at five targets.
+
 ## Native attention control D
 
 At each sample count, compare A with D and B with C on the same prompts. Positive differences favor native attention. Each count is out of 100. The difference is in percentage points with a paired 95% percentile interval. TV compares each noisy output distribution with its own noiseless reference.
@@ -74,6 +76,49 @@ Lowest **tested** m meeting the point threshold. A dash means no tested setting 
 | pg19 | 173886 | 265752 | 2391765 | 2391765 | — |
 | random | 2391765 | 2391765 | 2391765 | — | — |
 | news | 173886 | 173886 | 173886 | 2391765 | — |
+
+## Joint feasibility under a CPU deadline
+
+Given a target agreement with the projected decoder B, which tested sample counts meet it within B's CPU time? The unit of budget `m` is samples per hidden row per stage. We compare the measured CPU median with modeled sampling time for 1,000 engines, 1 μs per complete sample and zero other costs. Control D tests native fidelity at equal sample counts. It has no native timing baseline.
+
+| Target | Books | News | Random | Both real-text groups at one budget |
+|---|---|---|---|---|
+| 80% | Fit | Fit | Late | Fit |
+| 85% | Late | Fit | Late | Late |
+| 90% | Late | Fit | Late | Late |
+| 95% | Late | Late | Miss | Late |
+| 99% | Miss | Miss | Miss | Miss |
+
+**Fit** means at least one tested budget meets both constraints. **Late** means at least one budget reaches the agreement target, but every such budget exceeds the deadline. **Miss** means no tested budget reaches the agreement target, regardless of time. The last column requires the target in each real-text group separately, with the same budget. It is a descriptive check on the existing runs. No group averages are pooled.
+
+The best on-time agreement in the weaker of the two real-text groups was 84% (84% books, 92% news). At 95%, the only qualifying tested budget for both groups was 2,391,765, giving 98% in each and taking 13.75 times the CPU median in the sampling model. This ratio applies to that setting. Intermediate budgets remain untested. At the same budget, C matched native A on 5 books and 0 news inputs out of 100 each.
+
+After `python readout.py audit`, run this check from the repository root. It reports the lowest qualifying tested budget in parentheses for Fit and Late. Use the full timing columns to assess feasibility. The ratio rounded to 1.00 at 173,886 hides only 20.934 μs of remaining time.
+
+```python
+import csv
+
+with open("summary.csv", newline="") as f:
+    rows = {(r["group"], int(r["m"])): r for r in csv.DictReader(f)}
+grid = sorted({m for group, m in rows})
+groups = ("pg19", "news", "random")
+assert len(grid) == 4 and len(rows) == 12
+
+def status(groups, target):
+    qualified = [m for m in grid
+                 if all(float(rows[g, m]["bc"]) >= target for g in groups)]
+    if not qualified:
+        return "miss"
+    for m in qualified:
+        if all(float(rows[g, m]["projected_ms"]) <= float(rows[g, m]["cpu_ms"])
+               for g in groups):
+            return f"fit({m})"
+    return f"late({qualified[0]})"
+
+for pct in (80, 85, 90, 95, 99):
+    print(pct, *(status([g], pct / 100) for g in groups),
+          status(["pg19", "news"], pct / 100))
+```
 
 ## Protocol
 
