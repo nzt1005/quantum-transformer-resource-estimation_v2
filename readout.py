@@ -36,8 +36,6 @@ def acquire(models):
     urls = {
         "news.parquet": hf
         + "datasets/abisee/cnn_dailymail/resolve/main/3.0.0/test-00000-of-00001.parquet",
-        "anchors": source + "matched_comparison/cross_family/results/anchors.json",
-        "records": source + "Phase11C/results/records.json",
         "books": hf + "datasets/deepmind/pg19/resolve/main/data/test_files.txt",
     }
     fetch(("books", urls["books"]))
@@ -113,29 +111,9 @@ def make(model):
         yield "random", str(j), -1, list(map(int, ids))
 
 
-def news(model, count):
-    import pyarrow.parquet as pq
-
-    t = Tokenizer.from_file(model + "/tokenizer.json")
-    text = pq.read_table("news.parquet", columns=["article"])["article"].to_pylist()
-    old = [a for a in json.load(open("anchors")) if a["corpus"] == "news"]
-    more = json.load(open("records"))["anchors"]
-    used = set()
-    for r in (old + more)[:count]:
-        doc = r["doc"]
-        a = r["char"]
-        s = text[doc]
-        assert doc not in used and sha(s.encode()) == r["article_sha256"]
-        used.add(doc)
-        e = t.encode(s, add_special_tokens=False)
-        j = next(i for i, (k, b) in enumerate(e.offsets) if k == a)
-        ids = e.ids[j - 256 : j + 1]
-        assert len(ids) == 257
-        if r in old and model != "gpt2":
-            ref = r["models"][model]
-            assert digest(ids[:-1]) == ref["prefix_sha256"] and ids[-1] == ref["target"]
-        yield "news", str(doc), a, ids
-
+def news(model,count):
+    from news100 import independent
+    return independent(model,count)
 
 from benchmark import tomo, shots
 from deadline import cap
@@ -490,7 +468,7 @@ def prepare():
     sums = acquire(["gpt2"])
     assert (
         hashlib.sha256(sums.encode()).hexdigest()
-        == "eed0f7d96d34c45e88c53252cd800c3e6c13aeae775f93798af6b5f756e1dad8"
+        == "701504d94d0321354259f155b375cac3ce8e26556c43856833b97c54b43a7b1c"
     )
     data = list(make("gpt2"))
     assert len(data) == 200
@@ -511,12 +489,12 @@ if __name__ == "__main__":
     elif args.action == "audit":
         write_summary(["common"])
         with open("common.csv") as f:
-            assert Counter(r["group"] for r in csv.DictReader(f)) == {"pg19":400, "news":128, "random":400}
+            assert Counter(r["group"] for r in csv.DictReader(f)) == {"pg19":400, "news":400, "random":400}
     else:
         run(
             "gpt2",
             256,
-            32,
+            100,
             args.workers,
             args.action,
             replay="common.json" if args.action == "replay" else None,
