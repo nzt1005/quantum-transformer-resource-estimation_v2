@@ -169,7 +169,7 @@ def hook(block, args, out):
     return (rec,) + out[1:]
 
 
-def load(name):
+def load(name, *, checkpoint=None):
     import torch
     from transformers import AutoModelForCausalLM, AttentionInterface
     AttentionInterface.register("projected", attention)
@@ -177,12 +177,13 @@ def load(name):
     model = name
     torch.set_num_threads(1)
     net = AutoModelForCausalLM.from_pretrained(
-        name, local_files_only=True, attn_implementation="eager", dtype=torch.float32
+        checkpoint if checkpoint is not None else name,
+        local_files_only=True, attn_implementation="eager", dtype=torch.float32
     ).eval()
     layers = (
         net.transformer.h
         if name == "gpt2"
-        else net.model.decoder.layers if name == "opt" else net.gpt_neox.layers
+        else net.model.decoder.layers if net.config.model_type == "opt" else net.gpt_neox.layers
     )
     assert len(layers) == 12 and net.config.hidden_size == 768
     for b in layers:
@@ -269,6 +270,8 @@ def trial(job):
 def run(name, n, count, workers, tag, extra=(), replay=None, start=0, only_news=False):
     import torch
     global pg_offsets
+    if name in ("opt", "opt-125m"):
+        raise ValueError("Use python -m opt125m.readout run for paired OPT inputs.")
     load(name)
     base = json.load(open("base.json"))
     pg_offsets = {d: a for g, d, a, _ in base if g == "pg19"}
@@ -458,10 +461,10 @@ def write_summary(results, output):
                 )
 
 
-def joint_feasibility(results, output):
+def joint_feasibility(results, output, *, grid=None):
     """Require a single tested m to pass separately in every selected group."""
     index = {(r["group"], r["m"]): r for r in results}
-    grid = ARCHIVED["grid"]
+    grid = ARCHIVED["grid"] if grid is None else grid
     groups = ("pg19", "news", "random")
     expected = {(g, m) for g in groups for m in grid}
     if set(index) != expected or len(results) != len(expected):
