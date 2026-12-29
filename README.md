@@ -2,9 +2,22 @@
 
 **Zitian Ni** · Quantum transformer resource estimation
 
-[GPT-2 Small · results](gpt2/README.md) · [OPT-125M · code and checks](opt125m/README.md)
+[GPT-2 Small · results](gpt2/README.md) · [OPT-125M · results](opt125m/README.md)
 
-The two experiments use the same 300 prefixes and next-token targets, matched by token piece. Each model uses its own pretrained weights and CPU calibration. The results below cover GPT-2 Small. The [OPT-125M experiment](opt125m/readout.py) includes input validation, a short check and a full run. Its study results are pending.
+The two experiments use the same 300 prefixes and next-token targets, matched by token piece. Each model uses its own pretrained weights and CPU calibration. The joint test requires the same sample count to reach the agreement target on books and news separately. Agreement compares the projected decoder B with its noisy counterpart C.
+
+| Checkpoint | CPU median | Largest on-time count | Books / news at that count | Joint 95% target |
+|---|---:|---:|---:|---|
+| [GPT-2 Small](gpt2/results/joint_feasibility.csv) | 979.699 ms | 173,886 | 84% / 92% | Reached at 13.75× CPU time |
+| [OPT-125M](opt125m/results/joint_feasibility.csv) | 1,243.455 ms | 220,703 | 88% / 85% | Unreached at all tested counts |
+
+Both studies use the same three fixed counts plus a separately calibrated deadline count. The time ratios compare modeled sampling time with each checkpoint's measured CPU median. No quantum device was timed. The paired native control A–D has no separate timing baseline.
+
+## OPT-125M results
+
+[Methods and data](opt125m/README.md) · [Results](opt125m/results/) · [Paired trials](opt125m/trials/) · [Hardware calculator](opt125m/feasibility.html)
+
+At the largest tested count, projected readout preserved 93 of 100 book decisions and 97 of 100 news decisions. The setting took 10.84 times the CPU median in the sampling model. It was the only tested count to reach 90% on both groups. The 95% target remained unmet on books.
 
 ## GPT-2 Small results
 
@@ -62,12 +75,13 @@ The audits pair 1,200 input–budget combinations and regenerate four result tab
 | Change the hardware assumptions at fixed observed agreement | Download [feasibility.html](gpt2/feasibility.html) and open it locally |
 | Use the two manuscript tables | Include [gpt2_results.tex](paper/gpt2_results.tex) with the booktabs package |
 
-## OPT-125M checks
+## Reproduce the OPT-125M results
 
-Follow the [OPT-125M instructions](opt125m/README.md#reproduce) to verify the input alignment and run the paired controls with pretrained weights. To check the table formats and timing logic offline after installing NumPy, run the following from the repository root.
+Follow the [OPT-125M instructions](opt125m/README.md#reproduce) to verify the input alignment and run the paired controls with pretrained weights. To test the timing logic and regenerate the four tables and calculator from the committed trial logs after installing NumPy, run the following from the repository root.
 
 ```bash
 python -m unittest -v opt125m.test_readout
+python -m opt125m.readout audit
 ```
 
 [Reproduction archive](archive/)

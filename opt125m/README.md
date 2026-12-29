@@ -2,7 +2,42 @@
 
 [Overview](../README.md) · [Inputs](inputs.py) · [Paired experiment](readout.py) · [Checks](test_readout.py) · [Calculator builder](report.py) · [GPT-2 protocol](../gpt2/README.md#protocol)
 
-**Which tested budgets preserve the first-token decision on both books and news within OPT's CPU time?** This directory contains the code and validation steps for a second pretrained decoder. Full OPT-125M results are pending. The short check exercises the code without publishing estimates.
+[Trial logs](trials/) · [CPU timings](trials/timing.json) · [Result tables](results/) · [Offline calculator](feasibility.html) · [Reproduce](#reproduce)
+
+**Can layerwise readout preserve 95% of projected first-token decisions on both books and news within the CPU deadline?** No tested budget reached 95% on books. The largest on-time budget preserved 88 of 100 book decisions and 85 of 100 news decisions. The largest tested budget preserved 93 and 97, respectively, at 10.84 times the CPU median in the sampling model.
+
+## First-token agreement
+
+Each cell in the last three columns gives **projected / native** matches out of 100. The projected comparison pairs the modified decoder B with its noisy version C. The native control pairs the original OPT decoder A with its noisy version D. Sampling time uses 1,000 engines at 1 μs per complete sample with zero other costs. Only B has a measured CPU deadline.
+
+| Samples per row per stage | Sampling (ms) | Time / CPU | PG-19 | CNN/DailyMail | Random |
+|---:|---:|---:|---:|---:|---:|
+| 23,918 | 134.776 | 0.10839× | 51 / 80 | 60 / 73 | 44 / 36 |
+| 220,703 | 1,243.442 | 0.99999× | 88 / 89 | 85 / 90 | 83 / 78 |
+| 265,752 | 1,497.258 | 1.20411× | 80 / 92 | 92 / 91 | 84 / 83 |
+| 2,391,765 | 13,475.208 | 10.83691× | 93 / 99 | 97 / 98 | 97 / 92 |
+
+The median of [nine CPU measurements](trials/timing.json) on one book prefix was 1,243.455 ms. The 220,703-sample setting leaves about 13.35 μs for all other work. The deadline comparison is sensitive to the reference timing and overhead assumptions.
+
+**Why did book agreement fall from 88 to 80?** At 265,752 samples, 13 previously matching books lost their match and five gained one. Mean B–C total variation fell from 0.04746 to 0.04228. The two budgets use separate noise draws. This observation alone cannot establish a decline in expected agreement. See the [per-input log](trials/projected_trials.csv) and [projected estimates](results/projected_summary.csv).
+
+**Which prediction is preserved?** Before readout, A and B agreed on seven books and one news article. At the largest budget, C reproduced seven native book predictions and one native news prediction. D preserved 99 and 98 native predictions at that count. These comparisons measure fidelity to different references. See the [native trials](trials/native_trials.csv) and [paired intervals](results/native_summary.csv).
+
+## Joint feasibility
+
+A budget must reach the stated B–C agreement target separately on both real-text groups. The random control is reported separately. The table uses observed proportions and the lowest qualifying count among those tested.
+
+| Target | Lowest tested count meeting both targets | Books / news | Sampling time / CPU | Outcome |
+|---|---:|---:|---:|---|
+| 80% | 220,703 | 88% / 85% | 0.99999× | Fit |
+| 85% | 220,703 | 88% / 85% | 0.99999× | Fit |
+| 90% | 2,391,765 | 93% / 97% | 10.84× | Late |
+| 95% | — | — | — | Miss |
+| 99% | — | — | — | Miss |
+
+**Fit** satisfies both constraints. **Late** reaches the target only after the deadline. **Miss** means no tested count reached the target in both groups. Untested budgets remain open. For books, the marginal 95% bootstrap interval at the largest count was 88%–98%, which includes 95%.
+
+[Thresholds by group](results/thresholds.csv) · [Joint outcomes](results/joint_feasibility.csv) · [Download the calculator](feasibility.html) and open it locally to vary engine count, sample time and reserved time.
 
 ## Paired design
 
@@ -46,6 +81,7 @@ Run from the repository root on Linux with Python 3.12. The offline tests use te
 ```bash
 python -m pip install -r requirements.txt
 python -m unittest -v opt125m.test_readout
+python -m opt125m.readout audit
 ```
 
 ### Prepare and check with real weights
@@ -59,14 +95,17 @@ python -m opt125m.readout check
 
 Preparation downloads the OPT weights, tokenizers and corpora into the ignored `opt125m/work/` directory. It verifies the source files and all 300 inputs. The check compares native logits and top choices with a direct forward pass, then runs two inputs per group through A–D at every budget. Temporary trial files are removed automatically.
 
-### Full run and offline audit
+### Replay the recorded experiment
+
+After preparation, run the following command to repeat inference on all 300 prefixes at the recorded budgets. It writes two logs, four summary tables and a calculator to a new directory under `opt125m/work/`.
 
 ```bash
-python -m opt125m.readout run --workers 7
-python -m opt125m.readout audit
+python -m opt125m.readout replay --workers 7
 ```
 
-The full run measures a fresh CPU deadline, records both paths and runs the audit. With four distinct counts it creates 1,200 paired cases and 2,400 noisy trajectories. Reduce the worker count if memory is limited. Existing study outputs are protected. Once the trials are available, the audit can rebuild the tables and offline calculator using NumPy alone.
+Replay uses the original CPU measurements and the same per-input seeds. It tests reproducibility, leaving variation across seeds and machines unmeasured. Reduce the worker count if memory is limited. Floating-point differences can affect predictions and draws.
+
+The offline audit above regenerates the summaries and calculator directly from the committed trials. The `run` command measures a new deadline and refuses to overwrite these outputs. For a fresh calibration, use a separate copy of the repository with the generated paths below absent.
 
 | Generated file under `opt125m/` | Contents |
 |---|---|
@@ -78,5 +117,3 @@ The full run measures a fresh CPU deadline, records both paths and runs the audi
 | `results/thresholds.csv` | Lowest count tested that reaches each target by group |
 | `results/joint_feasibility.csv` | Agreement and deadline checks by group and across both text groups |
 | `feasibility.html` | Offline calculator populated with the audited OPT observations |
-
-To repeat inference at a recorded grid after preparation, run `python -m opt125m.readout replay --workers 7`. Replay reads the saved timing record and writes to a new directory under `opt125m/work/`. Floating-point differences can affect predictions and subsequent draws.
