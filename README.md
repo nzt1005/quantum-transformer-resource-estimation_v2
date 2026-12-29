@@ -2,7 +2,7 @@
 
 **Zitian Ni** · Quantum transformer resource estimation
 
-[GPT-2 Small · results](gpt2/README.md) · [OPT-125M · results](opt125m/README.md)
+[GPT-2 Small · results](gpt2/README.md) · [OPT-125M · results](opt125m/README.md) · [Resource estimation reconciliation](docs/Resource_Estimation_Reconciliation.md)
 
 The two experiments use the same 300 prefixes and next-token targets, matched by token piece. Each model uses its own pretrained weights and CPU calibration. The joint test requires the same sample count to reach the agreement target on books and news separately. Agreement compares the projected decoder B with its noisy counterpart C.
 
