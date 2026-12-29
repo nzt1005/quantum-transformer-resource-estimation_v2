@@ -15,7 +15,7 @@ GROUPS = {"news": 1, "pg19": 2, "random": 3}
 GRID = tuple(r.ARCHIVED["grid"])
 
 
-def trial(job):
+def trial(job, grid=GRID):
     import torch
     group, doc, position, seq = job
     n = 256
@@ -25,7 +25,7 @@ def trial(job):
     a = r.forward(x, project=False).double().log_softmax(-1)
     first, second = a.topk(2).values
     rows = []
-    for m in GRID:
+    for m in grid:
         # Reset to C's seed. State-dependent multinomial draws can diverge.
         rng = np.random.default_rng([r.SEED, GROUPS[group], int(doc), n, m])
         d = r.forward(x, project=False, m=m, rng=rng).double().log_softmax(-1)
@@ -63,34 +63,37 @@ def run(path, workers):
                 print(i+1, r.time.ctime(), flush=True)
 
 
-def read_rows(path):
+def read_rows(path, grid=GRID):
     rows = {}
     with path.open(newline="") as f:
         for row in csv.DictReader(f):
             k = row["group"], row["doc"], int(row["m"])
-            if k in rows or k[0] not in GROUPS or k[2] not in GRID:
+            if k in rows or k[0] not in GROUPS or k[2] not in grid:
                 raise ValueError(f"Unexpected or duplicate key {k}")
             rows[k] = row
-    if len(rows) != 1200:
+    if len(rows) != 100 * len(GROUPS) * len(grid):
         raise ValueError(f"Incomplete file: {path}, {len(rows)} rows")
     return rows
 
 
-def audit(path, summary_path):
+def audit(path, summary_path, *, projected_path=None, model="gpt2",
+          grid=GRID, vocab_size=50257):
     """AD minus BC, in percentage points. Resample whole inputs within group."""
-    src, dst = read_rows(r.TRIALS / "projected_trials.csv"), read_rows(path)
+    if projected_path is None:
+        projected_path = r.TRIALS / "projected_trials.csv"
+    src, dst = read_rows(projected_path, grid), read_rows(path, grid)
     if src.keys() != dst.keys():
         raise ValueError("Input or budget mismatch")
     for k, row in src.items():
         d = dst[k]
-        if row["model"] != "gpt2" or row["n"] != "256":
+        if row["model"] != model or row["n"] != "256":
             raise ValueError(k)
         for name in ["position", "prefix", "target", "a"]:
             if row[name] != d[name]:
                 raise ValueError((k, name))
         if not abs(float(row["nll_a"]) - float(d["nll_a"])) < 1e-4:
             raise ValueError((k, "native baseline changed"))
-        if not (0 <= int(d["d"]) < 50257 and 0 <= float(d["tv_ad"]) <= 1
+        if not (0 <= int(d["d"]) < vocab_size and 0 <= float(d["tv_ad"]) <= 1
                 and 0 <= float(row["tv_bc"]) <= 1):
             raise ValueError(k)
         for col in ("gap_a", "nll_a", "nll_d"):
@@ -99,15 +102,15 @@ def audit(path, summary_path):
                 raise ValueError((k, col))
     summary = []
     for g in ("pg19", "news", "random"):
-        docs = [doc for group, doc, m in src if group == g and m == GRID[0]]
-        if len(docs) != 100 or len({src[g,doc,GRID[0]]["prefix"] for doc in docs}) != 100:
+        docs = [doc for group, doc, m in src if group == g and m == grid[0]]
+        if len(docs) != 100 or len({src[g,doc,grid[0]]["prefix"] for doc in docs}) != 100:
             raise ValueError(g)
         for doc in docs:
             for col in ("prefix", "target", "position", "a", "b"):
-                if len({src[g,doc,m][col] for m in GRID}) != 1:
+                if len({src[g,doc,m][col] for m in grid}) != 1:
                     raise ValueError((g, doc, col))
         ix = np.random.default_rng(784319).integers(0, 100, (10000, 100))
-        for m in GRID:
+        for m in grid:
             rows = [{**src[g,doc,m], **dst[g,doc,m]} for doc in docs]
 
             def values(field):
@@ -137,7 +140,7 @@ def audit(path, summary_path):
         writer = csv.DictWriter(out, list(summary[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(summary)
-    print(f"Matched 1,200 prompt-budget pairs. Wrote {summary_path}.")
+    print(f"Matched {len(src):,} prompt-budget pairs. Wrote {summary_path}.")
 
 
 if __name__ == "__main__":
