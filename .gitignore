@@ -7,3 +7,4 @@ __pycache__/
 
 # Checkpoints, raw corpora and fresh inference runs
 /gpt2/work/
+/opt125m/work/

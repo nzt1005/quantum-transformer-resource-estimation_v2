@@ -1,6 +1,12 @@
-# First-token readout in GPT-2 Small
+# First-token readout in quantum transformers
 
 **Zitian Ni** · Quantum transformer resource estimation
+
+[GPT-2 Small · results](gpt2/README.md) · [OPT-125M · code and checks](opt125m/README.md)
+
+The two experiments use the same 300 prefixes and next-token targets, matched by token piece. Each model uses its own pretrained weights and CPU calibration. The results below cover GPT-2 Small. The [OPT-125M experiment](opt125m/readout.py) includes input validation, a short check and a full run. Its study results are pending.
+
+## GPT-2 Small results
 
 [Methods and data](gpt2/README.md) · [Results](gpt2/results/) · [Paired trials](gpt2/trials/) · [Paper tables](paper/gpt2_results.tex) · [Hardware calculator](gpt2/feasibility.html)
 
@@ -8,7 +14,7 @@
 
 ![First-token agreement with the projected decoder across four sampling budgets. The largest on-time setting gives 84% on books, 92% on news and 64% on random inputs.](paper/agreement.svg)
 
-## Which prediction is preserved?
+### Which prediction is preserved?
 
 Each of 300 prefixes contains 256 tokens. The three groups contain 100 PG-19 books, 100 CNN/DailyMail articles and 100 random sequences. The same pretrained weights are used throughout.
 
@@ -19,7 +25,7 @@ Each of 300 prefixes contains 256 tokens. The three groups contain 100 PG-19 boo
 
 The chart compares **B and C**. Changing the score rule already changed the predicted token on 94 books and all 100 news inputs. At the largest budget, C matched A on only 5 books and no news inputs. Applying readout directly to native attention preserved 95 of 100 decisions in each text group. These comparisons measure agreement between predictions. The [native control](gpt2/results/native_summary.csv) has no separate CPU timing baseline.
 
-## From an agreement target to a time budget
+### From an agreement target to a time budget
 
 We test each sample count against both text groups separately. A count qualifies only if both reach the target. We then compare sampling time with the CPU median for B.
 
@@ -35,7 +41,7 @@ The CPU median was **979.699 ms** across nine runs on a single book prefix. At 1
 
 [Joint feasibility](gpt2/results/joint_feasibility.csv) · [Thresholds by group](gpt2/results/thresholds.csv) · [Timing and uncertainty](gpt2/results/projected_summary.csv)
 
-## Reproduce the results
+## Reproduce the GPT-2 results
 
 Run the following from the repository root with Python 3.12.
 
@@ -55,5 +61,13 @@ The audits pair 1,200 input–budget combinations and regenerate four result tab
 | Inspect news selection and exclusions | [news100.py](gpt2/news100.py) |
 | Change the hardware assumptions at fixed observed agreement | Download [feasibility.html](gpt2/feasibility.html) and open it locally |
 | Use the two manuscript tables | Include [gpt2_results.tex](paper/gpt2_results.tex) with the booktabs package |
+
+## OPT-125M checks
+
+Follow the [OPT-125M instructions](opt125m/README.md#reproduce) to verify the input alignment and run the paired controls with pretrained weights. To check the table formats and timing logic offline after installing NumPy, run the following from the repository root.
+
+```bash
+python -m unittest -v opt125m.test_readout
+```
 
 [Reproduction archive](archive/)
